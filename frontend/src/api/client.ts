@@ -52,5 +52,6 @@ export const gameApi = {
     request<GameState>('/start', { method: 'POST', body: JSON.stringify({ bet }) }),
   hit: () => request<GameState>('/hit', { method: 'POST' }),
   stand: () => request<GameState>('/stand', { method: 'POST' }),
+  split: () => request<GameState>('/split', { method: 'POST' }),
   history: (limit = 50) => request<GameRecord[]>(`/history?limit=${limit}`),
 }

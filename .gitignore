@@ -7,3 +7,6 @@ dist/
 build/
 *.egg-info/
 
+
+# Local database backups (contain score history)
+db_backups/

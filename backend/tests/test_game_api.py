@@ -53,7 +53,9 @@ def test_start_hides_dealer_hole_card(client: TestClient, decks: list[Deck]) -> 
     body = client.post("/api/game/start", json={"bet": 25}).json()
 
     assert body["status"] == "PLAYER_TURN"
-    assert body["player"]["score"] == 16
+    assert body["player_hands"][0]["score"] == 16
+    assert body["active_hand"] == 0
+    assert body["can_split"] is False
     assert body["dealer"]["cards"] == [{"rank": "9", "suit": "H"}]
     assert body["dealer"]["hidden_cards"] == 1
     assert body["dealer"]["score"] == 9
@@ -146,3 +148,101 @@ def test_state_after_round_shows_result_without_recording_again(
     second = client.get("/api/game/state").json()
     assert first == second == {"balance": 1050, "game": finished}
     assert len(client.get("/api/game/history").json()) == 1
+
+
+# --- Splitting -------------------------------------------------------------------------
+
+
+def test_pair_can_be_split(client: TestClient, decks: list[Deck]) -> None:
+    decks.append(stacked_deck("8S", "9H", "8D", "7C"))
+    assert client.post("/api/game/start", json={"bet": 10}).json()["can_split"] is True
+
+
+def test_mixed_ten_value_cards_can_be_split(client: TestClient, decks: list[Deck]) -> None:
+    decks.append(stacked_deck("KS", "9H", "QD", "7C"))
+    assert client.post("/api/game/start", json={"bet": 10}).json()["can_split"] is True
+
+
+def test_split_endpoint_plays_two_hands_and_records_both(
+    client: TestClient, decks: list[Deck]
+) -> None:
+    # Player 8-8 vs dealer 9 + 7 (16). Split: hand 1 gets 3 (11), hand 2 gets 10 (18).
+    # Hand 1 hits a 9 -> 20 and stands; hand 2 stands; dealer 16 draws a 5 -> 21.
+    decks.append(stacked_deck("8S", "9H", "8D", "7C", "3C", "10D", "9S", "5H"))
+    client.post("/api/game/start", json={"bet": 10})
+
+    body = client.post("/api/game/split").json()
+    assert body["bet"] == 20
+    assert body["can_split"] is False
+    assert body["active_hand"] == 0
+    assert [h["score"] for h in body["player_hands"]] == [11, 18]
+    assert body["dealer"]["hidden_cards"] == 1  # still hidden after a split
+
+    client.post("/api/game/hit")
+    body = client.post("/api/game/stand").json()
+    assert body["active_hand"] == 1
+    assert body["status"] == "PLAYER_TURN"
+    assert body["dealer"]["hidden_cards"] == 1
+
+    body = client.post("/api/game/stand").json()
+    assert body["status"] == "FINISHED"
+    assert body["active_hand"] is None
+    assert body["outcome"] is None  # per-hand outcomes after a split
+    assert [h["outcome"] for h in body["player_hands"]] == ["LOSS", "LOSS"]
+    assert body["score_delta"] == -20
+    assert body["balance"] == 980
+
+    history = client.get("/api/game/history").json()
+    assert [h["hand_number"] for h in history] == [2, 1]  # newest first
+    assert history[0]["round_id"] == history[1]["round_id"] is not None
+    assert history[0]["player_hand"] == ["8D", "10D"]
+    assert history[1]["player_hand"] == ["8S", "3C", "9S"]
+    assert [h["balance"] for h in history] == [980, 990]
+
+
+def test_split_hands_with_mixed_results(client: TestClient, decks: list[Deck]) -> None:
+    # Player K-Q vs dealer 10 + 8 (18). Hand 1 gets 9 (19, win); hand 2 gets 7 (17, loss).
+    decks.append(stacked_deck("KS", "10H", "QD", "8C", "9C", "7D"))
+    client.post("/api/game/start", json={"bet": 25})
+    client.post("/api/game/split")
+    client.post("/api/game/stand")
+    body = client.post("/api/game/stand").json()
+
+    assert [h["outcome"] for h in body["player_hands"]] == ["WIN", "LOSS"]
+    assert [h["score_delta"] for h in body["player_hands"]] == [25, -25]
+    assert body["score_delta"] == 0
+    assert body["balance"] == 1000
+
+
+def test_unsplit_rounds_have_no_round_id(client: TestClient, decks: list[Deck]) -> None:
+    decks.append(stacked_deck("10S", "10H", "8D", "6C", "KS"))
+    client.post("/api/game/start", json={"bet": 10})
+    client.post("/api/game/stand")
+    record = client.get("/api/game/history").json()[0]
+    assert record["round_id"] is None
+    assert record["hand_number"] == 1
+
+
+@pytest.mark.parametrize(
+    "codes",
+    [
+        ("9S", "9H", "8D", "7C"),  # 9-8: different values
+        ("AS", "9H", "KD", "7C"),  # player natural: round already over
+    ],
+)
+def test_split_rejected(client: TestClient, decks: list[Deck], codes: tuple[str, ...]) -> None:
+    decks.append(stacked_deck(*codes))
+    client.post("/api/game/start", json={"bet": 10})
+    response = client.post("/api/game/split")
+    assert response.status_code == 409
+
+
+def test_split_twice_rejected(client: TestClient, decks: list[Deck]) -> None:
+    decks.append(stacked_deck("8S", "9H", "8D", "7C", "8C", "2D"))
+    client.post("/api/game/start", json={"bet": 10})
+    client.post("/api/game/split")
+    assert client.post("/api/game/split").status_code == 409
+
+
+def test_split_without_round_is_conflict(client: TestClient) -> None:
+    assert client.post("/api/game/split").status_code == 409

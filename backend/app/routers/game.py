@@ -8,7 +8,12 @@ from app.config import get_settings
 from app.database import get_db
 from app.repositories.game_records import GameRecordRepository
 from app.schemas import GameRecordOut, GameStateOut, StartGameRequest, TableStateOut
-from app.services.game_service import GameService, NoActiveRoundError, RoundInProgressError
+from app.services.game_service import (
+    GameService,
+    InvalidActionError,
+    NoActiveRoundError,
+    RoundInProgressError,
+)
 
 router = APIRouter(prefix="/api/game", tags=["game"])
 
@@ -52,6 +57,15 @@ def stand(service: Service, repo: Repo) -> GameStateOut:
     try:
         return service.stand(repo)
     except NoActiveRoundError as exc:
+        raise _conflict(exc) from exc
+
+
+@router.post("/split", response_model=GameStateOut)
+def split(service: Service, repo: Repo) -> GameStateOut:
+    """Split a starting pair (two cards of the same value) into two hands. Doubles the stake."""
+    try:
+        return service.split(repo)
+    except (NoActiveRoundError, InvalidActionError) as exc:
         raise _conflict(exc) from exc
 
 

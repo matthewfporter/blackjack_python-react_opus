@@ -57,4 +57,48 @@ describe('HistoryPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(onRefresh).toHaveBeenCalledOnce()
   })
+
+  it('groups the two hands of a split round into one entry', () => {
+    const round = 'b3f1c2d4-0000-4000-8000-000000000001'
+    render(
+      <HistoryPanel
+        {...baseProps}
+        balance={1000}
+        records={[
+          record({
+            id: 3,
+            round_id: round,
+            hand_number: 2,
+            player_hand: ['QD', '7D'],
+            player_score: 17,
+            outcome: 'LOSS',
+            score_delta: -10,
+            balance: 1000,
+          }),
+          record({
+            id: 2,
+            round_id: round,
+            hand_number: 1,
+            player_hand: ['KS', '9C'],
+            player_score: 19,
+            outcome: 'WIN',
+            score_delta: 10,
+            balance: 1010,
+          }),
+          record({ id: 1, outcome: 'WIN', score_delta: 10, balance: 1000 }),
+        ]}
+      />,
+    )
+
+    const items = screen.getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    const split = within(items[0])
+    expect(split.getByText('Split')).toHaveClass('tag--split')
+    expect(split.getByText('±0')).toBeInTheDocument()
+    expect(split.getByTitle('Hand 1')).toHaveTextContent('Hand 1 19: K♠ 9♣ Win +10')
+    expect(split.getByTitle('Hand 2')).toHaveTextContent('Hand 2 17: Q♦ 7♦ Loss −10')
+    expect(split.getByText('Bet 20')).toBeInTheDocument()
+    expect(split.getByText('Balance 1,000')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Win')).toBeInTheDocument()
+  })
 })

@@ -38,4 +38,22 @@ describe('HandView', () => {
     expect(screen.queryAllByRole('img')).toHaveLength(0)
     expect(screen.getByRole('region', { name: "You's hand" })).toBeInTheDocument()
   })
+
+  it('marks the active split hand', () => {
+    render(<HandView title="Hand 1" hand={hand(['8S', '3C'], 11)} active />)
+    const region = screen.getByRole('region', { name: "Hand 1's hand" })
+    expect(region).toHaveAttribute('aria-current', 'step')
+    expect(region).toHaveClass('hand--active')
+  })
+
+  it('shows a per-hand result', () => {
+    render(
+      <HandView
+        title="Hand 2"
+        hand={hand(['8D', '10D'], 18)}
+        result={{ outcome: 'LOSS', delta: -10 }}
+      />,
+    )
+    expect(screen.getByText('Loss −10')).toHaveClass('tag--loss')
+  })
 })

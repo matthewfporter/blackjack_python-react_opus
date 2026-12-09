@@ -12,6 +12,26 @@ const OUTCOME_LABEL: Record<Outcome, string> = {
 const SUITS: Record<string, string> = { C: '♣', D: '♦', H: '♥', S: '♠' }
 const shortCard = (code: string) => `${code.slice(0, -1)}${SUITS[code.slice(-1)] ?? ''}`
 
+const deltaClass = (delta: number) =>
+  `delta ${delta > 0 ? 'delta--up' : delta < 0 ? 'delta--down' : ''}`
+
+/**
+ * Records arrive newest first. The two hands of a split round are adjacent and share a
+ * round_id, so gather them into one entry, ordered hand 1 then hand 2.
+ */
+function groupRounds(records: GameRecord[]): GameRecord[][] {
+  const rounds: GameRecord[][] = []
+  for (const record of records) {
+    const last = rounds.at(-1)
+    if (record.round_id !== null && last && last[0].round_id === record.round_id) {
+      last.push(record)
+    } else {
+      rounds.push([record])
+    }
+  }
+  return rounds.map((round) => [...round].sort((a, b) => a.hand_number - b.hand_number))
+}
+
 interface HistoryPanelProps {
   records: GameRecord[]
   balance: number | null
@@ -59,33 +79,52 @@ export function HistoryPanel({ records, balance, loading, error, onRefresh }: Hi
 
       {records.length > 0 && (
         <ol className="history__list">
-          {records.map((r) => (
-            <li key={r.id} className="history__item">
-              <div className="history__item-top">
-                <span className={`tag tag--${r.outcome.toLowerCase()}`}>
-                  {OUTCOME_LABEL[r.outcome]}
-                </span>
-                <span
-                  className={`delta ${r.score_delta > 0 ? 'delta--up' : r.score_delta < 0 ? 'delta--down' : ''}`}
-                >
-                  {formatDelta(r.score_delta)}
-                </span>
-              </div>
-              <div className="history__hands">
-                <span title="Your hand">
-                  You {r.player_score}: {r.player_hand.map(shortCard).join(' ')}
-                </span>
-                <span title="Dealer's hand">
-                  Dealer {r.dealer_score}: {r.dealer_hand.map(shortCard).join(' ')}
-                </span>
-              </div>
-              <div className="history__meta">
-                <span>Bet {formatAmount(r.bet)}</span>
-                <span>Balance {formatAmount(r.balance)}</span>
-                <time dateTime={r.created_at}>{formatTime(r.created_at)}</time>
-              </div>
-            </li>
-          ))}
+          {groupRounds(records).map((round) => {
+            const latest = round[round.length - 1]
+            const split = round[0].round_id !== null
+            const total = round.reduce((sum, r) => sum + r.score_delta, 0)
+            return (
+              <li key={round[0].id} className="history__item">
+                <div className="history__item-top">
+                  {split ? (
+                    <span className="tag tag--split">Split</span>
+                  ) : (
+                    <span className={`tag tag--${latest.outcome.toLowerCase()}`}>
+                      {OUTCOME_LABEL[latest.outcome]}
+                    </span>
+                  )}
+                  <span className={deltaClass(total)}>{formatDelta(total)}</span>
+                </div>
+                <div className="history__hands">
+                  {round.map((r) => (
+                    <span key={r.id} title={split ? `Hand ${r.hand_number}` : 'Your hand'}>
+                      {split ? `Hand ${r.hand_number} ` : 'You '}
+                      {r.player_score}: {r.player_hand.map(shortCard).join(' ')}
+                      {split && (
+                        <>
+                          {' '}
+                          <span className={`tag tag--${r.outcome.toLowerCase()}`}>
+                            {OUTCOME_LABEL[r.outcome]}
+                          </span>{' '}
+                          <span className={deltaClass(r.score_delta)}>
+                            {formatDelta(r.score_delta)}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  ))}
+                  <span title="Dealer's hand">
+                    Dealer {latest.dealer_score}: {latest.dealer_hand.map(shortCard).join(' ')}
+                  </span>
+                </div>
+                <div className="history__meta">
+                  <span>Bet {formatAmount(round.reduce((sum, r) => sum + r.bet, 0))}</span>
+                  <span>Balance {formatAmount(latest.balance)}</span>
+                  <time dateTime={latest.created_at}>{formatTime(latest.created_at)}</time>
+                </div>
+              </li>
+            )
+          })}
         </ol>
       )}
     </aside>

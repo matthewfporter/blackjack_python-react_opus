@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,14 +22,26 @@ class HandOut(BaseModel):
     soft: bool
 
 
+class PlayerHandOut(HandOut):
+    bet: int
+    outcome: Outcome | None = Field(default=None, description="Set once the round finishes")
+    score_delta: int | None = Field(default=None, description="Set once the round finishes")
+
+
 class GameStateOut(BaseModel):
     status: RoundStatus
-    bet: int
-    player: HandOut
+    bet: int = Field(description="Total staked this round (doubles after a split)")
+    player_hands: list[PlayerHandOut] = Field(description="One hand, or two after a split")
+    active_hand: int | None = Field(
+        default=None, description="Index into player_hands being played; null once finished"
+    )
+    can_split: bool = False
     dealer: HandOut
-    outcome: Outcome | None = None
-    score_delta: int | None = None
-    balance: int = Field(description="Balance after this hand if finished, otherwise before it")
+    outcome: Outcome | None = Field(
+        default=None, description="Round outcome when not split; per-hand outcomes otherwise"
+    )
+    score_delta: int | None = Field(default=None, description="Total across all hands")
+    balance: int = Field(description="Balance after this round if finished, otherwise before it")
 
 
 class TableStateOut(BaseModel):
@@ -50,4 +63,6 @@ class GameRecordOut(BaseModel):
     bet: int
     score_delta: int
     balance: int
+    round_id: uuid.UUID | None = Field(description="Shared by the hands of one split round")
+    hand_number: int = Field(description="1, or 2 for the second hand of a split")
     created_at: datetime

@@ -1,13 +1,21 @@
 """Holds the single player's current round and records it when it finishes."""
 
 import threading
+import uuid
 from collections.abc import Callable, Sequence
 
 from app.game.cards import Card, Deck, hand_value
-from app.game.engine import InvalidActionError, Round
+from app.game.engine import InvalidActionError, PlayerHand, Round
 from app.models import GameRecord
 from app.repositories.game_records import GameRecordRepository
-from app.schemas import CardOut, GameRecordOut, GameStateOut, HandOut, TableStateOut
+from app.schemas import (
+    CardOut,
+    GameRecordOut,
+    GameStateOut,
+    HandOut,
+    PlayerHandOut,
+    TableStateOut,
+)
 
 
 class NoActiveRoundError(Exception):
@@ -28,21 +36,25 @@ def _hand(cards: Sequence[Card], hidden: int = 0) -> HandOut:
     )
 
 
+def _player_hand(hand: PlayerHand) -> PlayerHandOut:
+    return PlayerHandOut(
+        **_hand(hand.cards).model_dump(),
+        bet=hand.bet,
+        outcome=hand.outcome,
+        score_delta=hand.delta,
+    )
+
+
 def _view(rnd: Round, balance: int) -> GameStateOut:
     """The round as the player may see it: the hole card stays hidden until it finishes."""
-    if not rnd.is_finished:
-        return GameStateOut(
-            status=rnd.status,
-            bet=rnd.bet,
-            player=_hand(rnd.player),
-            dealer=_hand(rnd.dealer[:1], hidden=len(rnd.dealer) - 1),
-            balance=balance,
-        )
+    finished = rnd.is_finished
     return GameStateOut(
         status=rnd.status,
-        bet=rnd.bet,
-        player=_hand(rnd.player),
-        dealer=_hand(rnd.dealer),
+        bet=rnd.total_bet,
+        player_hands=[_player_hand(hand) for hand in rnd.hands],
+        active_hand=rnd.active_index,
+        can_split=rnd.can_split,
+        dealer=_hand(rnd.dealer) if finished else _hand(rnd.dealer[:1], hidden=len(rnd.dealer) - 1),
         outcome=rnd.outcome,
         score_delta=rnd.delta,
         balance=balance,
@@ -77,6 +89,11 @@ class GameService:
             self._active_round().stand()
             return self._after_action(repo)
 
+    def split(self, repo: GameRecordRepository) -> GameStateOut:
+        with self._lock:
+            self._active_round().split()
+            return self._after_action(repo)
+
     def state(self, repo: GameRecordRepository) -> TableStateOut:
         """Current balance plus the round in progress, or the last one played since startup."""
         with self._lock:
@@ -102,19 +119,29 @@ class GameService:
         assert rnd is not None
         balance = self._balance(repo)
         if rnd.is_finished:
-            assert rnd.outcome is not None and rnd.delta is not None
-            balance = repo.add(
-                GameRecord(
-                    player_hand=[c.code for c in rnd.player],
-                    dealer_hand=[c.code for c in rnd.dealer],
-                    player_score=hand_value(rnd.player).total,
-                    dealer_score=hand_value(rnd.dealer).total,
-                    outcome=rnd.outcome,
-                    bet=rnd.bet,
-                    score_delta=rnd.delta,
-                    balance=balance + rnd.delta,
+            # One row per hand, in order, each carrying the running balance after that hand.
+            round_id = uuid.uuid4() if rnd.is_split else None
+            dealer_codes = [c.code for c in rnd.dealer]
+            dealer_score = hand_value(rnd.dealer).total
+            records = []
+            for number, hand in enumerate(rnd.hands, start=1):
+                assert hand.outcome is not None and hand.delta is not None
+                balance += hand.delta
+                records.append(
+                    GameRecord(
+                        player_hand=[c.code for c in hand.cards],
+                        dealer_hand=dealer_codes,
+                        player_score=hand_value(hand.cards).total,
+                        dealer_score=dealer_score,
+                        outcome=hand.outcome,
+                        bet=hand.bet,
+                        score_delta=hand.delta,
+                        balance=balance,
+                        round_id=round_id,
+                        hand_number=number,
+                    )
                 )
-            ).balance
+            balance = repo.add_all(records)[-1].balance
         return _view(rnd, balance)
 
 

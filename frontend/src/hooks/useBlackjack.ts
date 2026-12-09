@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, gameApi } from '../api/client'
 import type { GameState } from '../api/types'
 
-type Action = 'start' | 'hit' | 'stand'
+type Action = 'start' | 'hit' | 'stand' | 'split'
 
 const messageOf = (err: unknown) => (err instanceof ApiError ? err.message : 'Something went wrong')
 
@@ -68,8 +68,10 @@ export function useBlackjack(onRoundFinished: () => void) {
     pending,
     error,
     inPlay: game?.status === 'PLAYER_TURN',
+    canSplit: game?.status === 'PLAYER_TURN' && game.can_split,
     start: (bet: number) => run('start', () => gameApi.start(bet)),
     hit: () => run('hit', gameApi.hit),
     stand: () => run('stand', gameApi.stand),
+    split: () => run('split', gameApi.split),
   }
 }

@@ -14,6 +14,16 @@ class GameRecordRepository:
         self._session.refresh(record)
         return record
 
+    def add_all(self, records: list[GameRecord]) -> list[GameRecord]:
+        """Insert several rows in one transaction, in order (ids follow list order)."""
+        for record in records:
+            self._session.add(record)
+            self._session.flush()  # assign ids in order so the balance chain stays sequential
+        self._session.commit()
+        for record in records:
+            self._session.refresh(record)
+        return records
+
     def latest_balance(self) -> int | None:
         stmt = select(GameRecord.balance).order_by(GameRecord.id.desc()).limit(1)
         return self._session.scalars(stmt).first()

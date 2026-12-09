@@ -19,14 +19,30 @@ export interface Hand {
   soft: boolean
 }
 
+export interface PlayerHand extends Hand {
+  bet: number
+  /** Set once the round finishes. */
+  outcome: Outcome | null
+  /** Set once the round finishes. */
+  score_delta: number | null
+}
+
 export interface GameState {
   status: RoundStatus
+  /** Total staked this round (doubles after a split). */
   bet: number
-  player: Hand
+  /** One hand, or two after a split. */
+  player_hands: PlayerHand[]
+  /** Index into player_hands being played; null once finished. */
+  active_hand: number | null
+  /** True when the starting two cards have the same value and no split has happened yet. */
+  can_split: boolean
   dealer: Hand
+  /** Round outcome when not split; after a split see each hand's outcome. */
   outcome: Outcome | null
+  /** Total across all hands. */
   score_delta: number | null
-  /** Balance after the hand once finished, otherwise before it. */
+  /** Balance after the round once finished, otherwise before it. */
   balance: number
 }
 
@@ -41,6 +57,10 @@ export interface GameRecord {
   bet: number
   score_delta: number
   balance: number
+  /** Shared by the two hands of a split round; null otherwise. */
+  round_id: string | null
+  /** 1, or 2 for the second hand of a split. */
+  hand_number: number
   created_at: string
 }
 

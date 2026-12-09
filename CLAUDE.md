@@ -18,8 +18,10 @@ Single-user Blackjack game, organized as a monorepo:
 - **The frontend is a thin client.** It renders state returned by the API and sends player
   actions. Never shuffle, deal, or calculate outcomes in the frontend.
 - **REST endpoints live under `/api/game/**`:** `POST /start`, `POST /hit`, `POST /stand`,
+  `POST /split` (split a starting pair of equal value into two hands),
   `GET /state` (balance plus the current or last round, so a reloaded page can resume) and
-  `GET /history` (completed hands, newest first). `/health` is the only route outside it.
+  `GET /history` (completed hands, newest first; the two hands of a split round are
+  separate rows sharing a `round_id`). `/health` is the only route outside it.
 - The dealer's hole card is never sent while a round is in play: the response carries
   `hidden_cards: 1` instead. Keep it that way in any new endpoint.
 - The round in progress lives in memory in `GameService` (single user); only finished hands
