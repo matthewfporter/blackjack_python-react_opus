@@ -1,0 +1,23 @@
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import GameRecord
+
+
+class GameRecordRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, record: GameRecord) -> GameRecord:
+        self._session.add(record)
+        self._session.commit()
+        self._session.refresh(record)
+        return record
+
+    def latest_balance(self) -> int | None:
+        stmt = select(GameRecord.balance).order_by(GameRecord.id.desc()).limit(1)
+        return self._session.scalars(stmt).first()
+
+    def list_recent(self, limit: int = 50, offset: int = 0) -> list[GameRecord]:
+        stmt = select(GameRecord).order_by(GameRecord.id.desc()).limit(limit).offset(offset)
+        return list(self._session.scalars(stmt))

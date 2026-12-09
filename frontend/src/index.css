@@ -1,0 +1,65 @@
+:root {
+  --felt: #0f5132;
+  --felt-dark: #0a3a24;
+  --felt-light: #1a6b45;
+  --gold: #e8c766;
+  --ink: #f4f1e8;
+  --ink-muted: #b9c7bd;
+  --panel: #13241b;
+  --panel-border: #24402f;
+  --card-face: #fffdf8;
+  --card-red: #c62828;
+  --card-black: #1b1b1b;
+  --win: #4caf7a;
+  --loss: #e05d5d;
+  --push: #9aa5a0;
+  --radius: 12px;
+
+  --card-w: clamp(64px, 14vw, 96px);
+  --card-h: calc(var(--card-w) * 1.4);
+
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.4;
+  color: var(--ink);
+  background: radial-gradient(ellipse at top, #16301f, #08130d 70%);
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2 {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
