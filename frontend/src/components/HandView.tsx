@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { Hand, Outcome } from '../api/types'
 import { formatDelta } from '../format'
 import { CardBack, PlayingCard } from './PlayingCard'
@@ -18,6 +19,16 @@ interface HandViewProps {
   inactive?: boolean
   /** Per-hand result, shown for split hands once the round finishes. */
   result?: { outcome: Outcome; delta: number }
+  /** Keep the title for screen readers only (the seat header already shows the name). */
+  hideTitle?: boolean
+}
+
+/** Overlap cards more as a hand grows, so it always stays on one row. */
+function overlapFor(count: number): number {
+  if (count <= 2) return -0.25
+  if (count === 3) return -0.4
+  if (count <= 5) return -0.55
+  return -0.68
 }
 
 function scoreText(hand: Hand): string {
@@ -25,7 +36,15 @@ function scoreText(hand: Hand): string {
   return hand.soft && hand.score < 21 ? `Soft ${hand.score}` : String(hand.score)
 }
 
-export function HandView({ title, hand, active = false, inactive = false, result }: HandViewProps) {
+export function HandView({
+  title,
+  hand,
+  active = false,
+  inactive = false,
+  result,
+  hideTitle = false,
+}: HandViewProps) {
+  const cardCount = (hand?.cards.length ?? 0) + (hand?.hidden_cards ?? 0)
   const bust = hand !== null && hand.hidden_cards === 0 && hand.score > 21
   const classes = ['hand', active && 'hand--active', inactive && 'hand--inactive']
     .filter(Boolean)
@@ -36,9 +55,17 @@ export function HandView({ title, hand, active = false, inactive = false, result
       className={classes}
       aria-label={`${title}'s hand`}
       aria-current={active ? 'step' : undefined}
+      style={
+        {
+          '--overlap': overlapFor(cardCount),
+          '--count': Math.max(cardCount, 2),
+          // Ideal width in card widths: one card plus the visible part of each card after it.
+          '--span': 1 + (Math.max(cardCount, 2) - 1) * (1 + overlapFor(cardCount)),
+        } as CSSProperties
+      }
     >
       <header className="hand__header">
-        <h2>{title}</h2>
+        <h2 className={hideTitle ? 'visually-hidden' : undefined}>{title}</h2>
         {hand && (
           <span className={`score-badge ${bust ? 'score-badge--bust' : ''}`} aria-live="polite">
             {bust ? `Bust (${hand.score})` : scoreText(hand)}

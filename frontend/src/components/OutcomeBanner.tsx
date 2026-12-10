@@ -1,30 +1,31 @@
-import type { Outcome } from '../api/types'
+import type { Outcome, Seat } from '../api/types'
 import { formatDelta } from '../format'
 
 const MESSAGES: Record<Outcome, string> = {
   BLACKJACK: 'Blackjack!',
-  WIN: 'You win',
-  LOSS: 'Dealer wins',
+  WIN: 'Win',
+  LOSS: 'Loss',
   PUSH: 'Push',
 }
 
-export function OutcomeBanner({ outcome, delta }: { outcome: Outcome; delta: number }) {
-  return (
-    <div className={`outcome outcome--${outcome.toLowerCase()}`} role="status">
-      <strong>{MESSAGES[outcome]}</strong>
-      <span>{formatDelta(delta)}</span>
-    </div>
-  )
+function label(seat: Seat): string {
+  if (seat.outcome) return MESSAGES[seat.outcome]
+  // Split: each hand settled separately (shown on the hands), so give the combined result.
+  const delta = seat.score_delta ?? 0
+  return delta > 0 ? 'Split: ahead' : delta < 0 ? 'Split: behind' : 'Split: even'
 }
 
-/** Result of a split round: each hand settles separately, so show the combined change. */
-export function SplitOutcomeBanner({ delta }: { delta: number }) {
-  const tone = delta > 0 ? 'win' : delta < 0 ? 'loss' : 'push'
-  const message = delta > 0 ? 'Split: you come out ahead' : delta < 0 ? 'Split: dealer comes out ahead' : 'Split: even'
+function tone(seat: Seat): string {
+  if (seat.outcome === 'BLACKJACK') return 'blackjack'
+  const delta = seat.score_delta ?? 0
+  return delta > 0 ? 'win' : delta < 0 ? 'loss' : 'push'
+}
+
+/** A seat's result for the finished round, shown in the seat itself. */
+export function SeatResult({ seat }: { seat: Seat }) {
   return (
-    <div className={`outcome outcome--${tone}`} role="status">
-      <strong>{message}</strong>
-      <span>{formatDelta(delta)}</span>
-    </div>
+    <span className={`seat-result outcome--${tone(seat)}`} role="status">
+      <strong>{label(seat)}</strong> <span>{formatDelta(seat.score_delta ?? 0)}</span>
+    </span>
   )
 }

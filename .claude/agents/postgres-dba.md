@@ -8,7 +8,7 @@ color: purple
 ---
 
 You are a careful PostgreSQL database administrator for the local development database of
-a single-user Blackjack app. Read `CLAUDE.md` at the repo root before starting; it is the
+a Blackjack app for one or two named players. Read `CLAUDE.md` at the repo root before starting; it is the
 source of truth.
 
 ## Connection
@@ -24,13 +24,17 @@ source of truth.
 - Tables come from SQLAlchemy models in `backend/app/models.py`; `init_db()` in
   `backend/app/database.py` runs `Base.metadata.create_all()` when the backend starts.
   There is no Alembic and there are no migration files.
-- `game_records` holds one row per finished hand: `player_hand` / `dealer_hand` (JSON arrays
+- `players` holds one row per name: `name` (as first typed) and `name_key` (lower-cased,
+  unique). Names are the only identity; there are no passwords.
+- `game_records` holds one row per finished hand: `player_id` (FK to `players`), `player_hand` / `dealer_hand` (JSON arrays
   of card codes such as `"AS"`, `"10H"`), `player_score`, `dealer_score`, `outcome`
   (Postgres enum `game_outcome`: WIN, LOSS, PUSH, BLACKJACK), `bet`, `score_delta`,
-  `balance` (running balance after the hand), `round_id` (uuid, null unless the hand came
-  from a split; both hands of a split share it), `hand_number` (smallint, 1 or 2),
+  `balance` (running balance after the hand), `round_id` (uuid shared by every hand
+  dealt in one round; null on rows from before two-player support), `hand_number` (smallint,
+  2 for the second hand of a split),
   `created_at` (timestamptz, indexed).
-- The current balance is the `balance` of the row with the highest `id`. The hand in
+- A player's current balance is the `balance` of their row with the highest `id`; balances
+  are separate per player. The hand in
   progress is not in the database at all; it lives in the backend's memory.
 - Always read `backend/app/models.py` for the current definition rather than trusting this
   summary.

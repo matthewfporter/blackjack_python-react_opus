@@ -1,13 +1,21 @@
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
 from app.repositories.game_records import GameRecordRepository
-from app.schemas import GameRecordOut, GameStateOut, StartGameRequest, TableStateOut
+from app.repositories.players import PlayerRepository
+from app.schemas import (
+    GameRecordOut,
+    GameStateOut,
+    PlayerName,
+    PlayerOut,
+    StartGameRequest,
+    TableStateOut,
+)
 from app.services.game_service import (
     GameService,
     InvalidActionError,
@@ -28,8 +36,13 @@ def get_repository(db: Annotated[Session, Depends(get_db)]) -> GameRecordReposit
     return GameRecordRepository(db)
 
 
+def get_player_repository(db: Annotated[Session, Depends(get_db)]) -> PlayerRepository:
+    return PlayerRepository(db)
+
+
 Service = Annotated[GameService, Depends(get_game_service)]
 Repo = Annotated[GameRecordRepository, Depends(get_repository)]
+Players = Annotated[PlayerRepository, Depends(get_player_repository)]
 
 
 def _conflict(exc: Exception) -> HTTPException:
@@ -37,9 +50,10 @@ def _conflict(exc: Exception) -> HTTPException:
 
 
 @router.post("/start", response_model=GameStateOut)
-def start(service: Service, repo: Repo, body: StartGameRequest | None = None) -> GameStateOut:
+def start(body: StartGameRequest, service: Service, repo: Repo, players: Players) -> GameStateOut:
+    """Deal a round for one or two named seats. New names are created with the starting balance."""
     try:
-        return service.start((body or StartGameRequest()).bet, repo)
+        return service.start(body.seats, repo, players)
     except RoundInProgressError as exc:
         raise _conflict(exc) from exc
 
@@ -74,11 +88,21 @@ def state(service: Service, repo: Repo) -> TableStateOut:
     return service.state(repo)
 
 
+@router.get("/players/{name}", response_model=PlayerOut)
+def player(
+    name: Annotated[PlayerName, Path()], service: Service, repo: Repo, players: Players
+) -> PlayerOut:
+    """Balance for a name; unknown names get the starting balance and exists=false."""
+    return service.player(name, repo, players)
+
+
 @router.get("/history", response_model=list[GameRecordOut])
 def history(
     service: Service,
     repo: Repo,
+    players: Players,
+    player: Annotated[PlayerName | None, Query(description="Only this player's hands")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[GameRecordOut]:
-    return service.history(repo, limit, offset)
+    return service.history(repo, players, player, limit, offset)

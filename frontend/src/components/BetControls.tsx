@@ -6,17 +6,22 @@ interface BetControlsProps {
   bet: number
   onChange: (bet: number) => void
   disabled: boolean
+  /** Whose bet this is; makes control names unique when two players are seated. */
+  owner?: string
+  /** Smaller controls with the legend kept for screen readers, for use inside a seat. */
+  compact?: boolean
 }
 
 const clamp = (value: number) => Math.min(MAX_BET, Math.max(MIN_BET, Math.round(value)))
 
-export function BetControls({ bet, onChange, disabled }: BetControlsProps) {
+export function BetControls({ bet, onChange, disabled, owner, compact = false }: BetControlsProps) {
+  const forOwner = owner ? ` for ${owner}` : ''
   return (
-    <fieldset className="bet" disabled={disabled}>
-      <legend>Bet</legend>
+    <fieldset className={`bet ${compact ? 'bet--compact' : ''}`} disabled={disabled}>
+      <legend className={compact ? 'visually-hidden' : undefined}>Bet{forOwner}</legend>
       <div className="bet__row">
         <label className="bet__input">
-          <span className="visually-hidden">Bet amount</span>
+          <span className="visually-hidden">Bet amount{forOwner}</span>
           <input
             type="number"
             inputMode="numeric"
@@ -37,12 +42,17 @@ export function BetControls({ bet, onChange, disabled }: BetControlsProps) {
               type="button"
               className={`chip chip--${chip}`}
               onClick={() => onChange(clamp(bet + chip))}
-              aria-label={`Add ${chip} to bet`}
+              aria-label={`Add ${chip} to bet${forOwner}`}
             >
               +{chip}
             </button>
           ))}
-          <button type="button" className="chip chip--clear" onClick={() => onChange(MIN_BET)}>
+          <button
+            type="button"
+            className="chip chip--clear"
+            onClick={() => onChange(MIN_BET)}
+            aria-label={`Reset bet${forOwner}`}
+          >
             Reset
           </button>
         </div>

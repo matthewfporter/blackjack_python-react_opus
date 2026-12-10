@@ -1,4 +1,4 @@
-import type { GameRecord, GameState, TableState } from './types'
+import type { GameRecord, GameState, PlayerSummary, SeatRequest, TableState } from './types'
 
 const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 const GAME_URL = `${API_ORIGIN}/api/game`
@@ -48,10 +48,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const gameApi = {
   state: () => request<TableState>('/state'),
-  start: (bet: number) =>
-    request<GameState>('/start', { method: 'POST', body: JSON.stringify({ bet }) }),
+  start: (seats: SeatRequest[]) =>
+    request<GameState>('/start', { method: 'POST', body: JSON.stringify({ seats }) }),
   hit: () => request<GameState>('/hit', { method: 'POST' }),
   stand: () => request<GameState>('/stand', { method: 'POST' }),
   split: () => request<GameState>('/split', { method: 'POST' }),
-  history: (limit = 50) => request<GameRecord[]>(`/history?limit=${limit}`),
+  player: (name: string) => request<PlayerSummary>(`/players/${encodeURIComponent(name)}`),
+  history: (player: string, limit = 50) =>
+    request<GameRecord[]>(`/history?player=${encodeURIComponent(player)}&limit=${limit}`),
 }

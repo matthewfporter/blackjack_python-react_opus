@@ -15,7 +15,8 @@
   --push: #9aa5a0;
   --radius: 12px;
 
-  --card-w: clamp(64px, 14vw, 96px);
+  /* Cards scale with the window's height as well as its width, so the table fits on screen. */
+  --card-w: clamp(44px, min(7vw, 11.5vh), 84px);
   --card-h: calc(var(--card-w) * 1.4);
 
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;

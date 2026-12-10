@@ -21,7 +21,7 @@ describe('BetControls', () => {
   it('resets to the minimum', async () => {
     const onChange = vi.fn()
     render(<BetControls bet={250} onChange={onChange} disabled={false} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reset bet' }))
     expect(onChange).toHaveBeenCalledWith(MIN_BET)
   })
 
@@ -40,5 +40,11 @@ describe('BetControls', () => {
     render(<BetControls bet={10} onChange={vi.fn()} disabled />)
     expect(screen.getByLabelText('Bet amount')).toBeDisabled()
     for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled()
+  })
+
+  it('names its controls after the owner when two players are seated', () => {
+    render(<BetControls bet={10} onChange={vi.fn()} disabled={false} owner="Alice" />)
+    expect(screen.getByLabelText('Bet amount for Alice')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add 25 to bet for Alice' })).toBeInTheDocument()
   })
 })

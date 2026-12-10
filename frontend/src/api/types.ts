@@ -27,27 +27,49 @@ export interface PlayerHand extends Hand {
   score_delta: number | null
 }
 
+/** One player's place at the table for a round. */
+export interface Seat {
+  name: string
+  /** Total staked by this player (doubles after a split). */
+  bet: number
+  /** After this round if finished, otherwise before it. */
+  balance: number
+  /** One hand, or two after a split. */
+  hands: PlayerHand[]
+  /** Seat outcome when not split; after a split see each hand's outcome. */
+  outcome: Outcome | null
+  /** Total across this seat's hands, once finished. */
+  score_delta: number | null
+}
+
 export interface GameState {
   status: RoundStatus
-  /** Total staked this round (doubles after a split). */
-  bet: number
-  /** One hand, or two after a split. */
-  player_hands: PlayerHand[]
-  /** Index into player_hands being played; null once finished. */
+  /** Played in order: seat 0, then seat 1. */
+  seats: Seat[]
+  /** Whose turn; null once finished. */
+  active_seat: number | null
+  /** Index into the active seat's hands; null once finished. */
   active_hand: number | null
-  /** True when the starting two cards have the same value and no split has happened yet. */
+  /** Whether the seat whose turn it is may split its starting pair. */
   can_split: boolean
   dealer: Hand
-  /** Round outcome when not split; after a split see each hand's outcome. */
-  outcome: Outcome | null
-  /** Total across all hands. */
-  score_delta: number | null
-  /** Balance after the round once finished, otherwise before it. */
+}
+
+/** GET /api/game/players/{name}. Names never played have exists: false and the starting balance. */
+export interface PlayerSummary {
+  name: string
   balance: number
+  exists: boolean
+}
+
+export interface SeatRequest {
+  name: string
+  bet: number
 }
 
 export interface GameRecord {
   id: number
+  player_name: string
   /** Card codes such as "AS" or "10H". */
   player_hand: string[]
   dealer_hand: string[]
@@ -57,7 +79,7 @@ export interface GameRecord {
   bet: number
   score_delta: number
   balance: number
-  /** Shared by the two hands of a split round; null otherwise. */
+  /** Shared by every hand dealt in one round; null on older rows. */
   round_id: string | null
   /** 1, or 2 for the second hand of a split. */
   hand_number: number
@@ -65,8 +87,6 @@ export interface GameRecord {
 }
 
 export interface TableState {
-  /** Current balance; before the hand if one is in progress. */
-  balance: number
   /** Round in progress, or the last one played since the server started. */
   game: GameState | null
 }
