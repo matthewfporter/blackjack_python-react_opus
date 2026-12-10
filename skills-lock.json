@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "session-log-analyzer": {
+      "commit": "64b580eab27ba37673f042ecc12ac53413cd9dd5",
+      "computedHash": "b851d09c73d0bdcc73e5d5a5574ad36ef0912e55a7b1246b47ee02ff57c24af0",
+      "skillPath": ".claude/skills/session-log-analyzer/SKILL.md",
+      "source": "oimiragieo/agent-studio",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
