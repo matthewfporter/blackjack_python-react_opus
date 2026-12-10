@@ -4,7 +4,8 @@ Guidance for Claude Code when working in this repository.
 
 ## Project Overview
 
-Single-user Blackjack game, organized as a monorepo:
+Blackjack for one or two players taking turns at one table on the same screen (one shared
+deck and dealer), organized as a monorepo:
 
 | Directory   | Stack                                                                 |
 |-------------|-----------------------------------------------------------------------|
@@ -17,15 +18,23 @@ Single-user Blackjack game, organized as a monorepo:
   hit/stand resolution, dealer play, scoring, and score persistence live in `backend/`.
 - **The frontend is a thin client.** It renders state returned by the API and sends player
   actions. Never shuffle, deal, or calculate outcomes in the frontend.
-- **REST endpoints live under `/api/game/**`:** `POST /start`, `POST /hit`, `POST /stand`,
-  `POST /split` (split a starting pair of equal value into two hands),
-  `GET /state` (balance plus the current or last round, so a reloaded page can resume) and
-  `GET /history` (completed hands, newest first; the two hands of a split round are
-  separate rows sharing a `round_id`). `/health` is the only route outside it.
+- **REST endpoints live under `/api/game/**`:** `POST /start` (`{seats: [{name, bet}]}`,
+  1–2 seats), `POST /hit`, `POST /stand`, `POST /split` (split a starting pair of equal value;
+  all three act on whoever's turn it is), `GET /state` (the current or last round with each
+  seat's name and balance, so a reloaded page can resume), `GET /players/{name}` (balance,
+  and whether the name has played) and `GET /history?player=<name>` (that player's completed
+  hands, newest first). `/health` is the only route outside it.
+- **Players are names, nothing more** (no passwords). Names are trimmed, 1–30 characters, and
+  match regardless of case or spacing (`players.name_key`), so a returning name gets its
+  balance and history back. Two seats can't share a name in one round (422). Each player has
+  their own running balance starting at `STARTING_BALANCE`; every hand dealt in one round
+  shares a `round_id`, and a split adds a second row (`hand_number` 2) for that player.
 - The dealer's hole card is never sent while a round is in play: the response carries
   `hidden_cards: 1` instead. Keep it that way in any new endpoint.
-- The round in progress lives in memory in `GameService` (single user); only finished hands
-  are written to the database. Restarting the backend drops an unfinished hand.
+- The round in progress lives in memory in `GameService` (one table); only finished hands
+  are written to the database. Restarting the backend drops an unfinished round. Seats are
+  played in order and the dealer plays once at the end. Names can only change between
+  rounds; the frontend remembers seated names in `localStorage`.
 - Do not add endpoints outside this prefix without a clear reason.
 - Use SQLAlchemy 2.0 style (`Mapped[...]`, `mapped_column`, `select()`), not the legacy 1.x Query API.
 - There are no migrations: `init_db()` in `app/database.py` runs SQLAlchemy's
@@ -97,9 +106,17 @@ Add dependencies with `uv add <pkg>` (or `uv add --dev <pkg>` for dev tools); do
 ## Frontend (`frontend/`)
 
 React 19, Vite 8, TypeScript 7 (strict). Layout: `src/api/` (fetch client and types that
-mirror `backend/app/schemas.py`), `src/hooks/` (`useBlackjack`, `useHistory`),
-`src/components/`, `src/App.tsx`. Tests sit next to the code as `*.test.tsx`; shared
+mirror `backend/app/schemas.py`), `src/players.ts` (name rules and saved names),
+`src/hooks/` (`useBlackjack`, `usePlayer`, `useHistory`), `src/components/` (`SetupScreen`,
+`TableSeat`, `HistoryColumn`, ...), `src/App.tsx`. Tests sit next to the code as `*.test.tsx`; shared
 fixtures and setup are in `src/test/`.
+
+The game screen fills the browser window without scrolling. Everything needed to play a hand
+sits on the table: the dealer, the action buttons, and one `TableSeat` per player with their
+name, balance, bet, cards, score and result. History has its own column, which scrolls
+internally. Cards are sized from the window's height (`--card-w` in `src/index.css`), and they
+overlap more as a hand grows, so a hand stays on one row. Desktop sizes (1280×720 and up) are
+the target.
 
 Run all commands from `frontend/`.
 

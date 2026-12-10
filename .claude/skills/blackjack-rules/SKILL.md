@@ -18,23 +18,27 @@ file. The frontend never applies these rules; it only displays what the API retu
 | Soft hand | At least one Ace still counted as 11 (`HandValue.soft`) | `cards.py` `hand_value` |
 | Bust | Total > 21 | `cards.py` `is_bust` |
 | Natural | Exactly two cards totalling 21; three-card 21 is not a natural | `cards.py` `is_natural_blackjack` |
-| Deal order | Player, dealer, player, dealer | `engine.py` `Round.__init__` |
-| Naturals | Checked right after the deal and end the round immediately: both → PUSH, player only → BLACKJACK, dealer only → LOSS | `engine.py` `Round.__init__`, `determine_outcome` |
-| Player bust | Round ends as LOSS; dealer does not draw | `engine.py` `Round.hit` |
+| Seats | One or two seats per round (`Round(deck, bets=[...])`), each with its own bet and balance | `engine.py` `Seat`, `Round` |
+| Deal order | One card to each seat in order, then the dealer; twice | `engine.py` `Round.__init__` |
+| Turn order | Seat 1 plays all its hands, then seat 2; the dealer plays once at the end | `engine.py` `Round._advance` |
+| Naturals | Checked right after the deal. Dealer natural settles every seat at once (a player natural pushes, the rest lose). A player natural settles only that seat as BLACKJACK; play continues for the others | `engine.py` `Round.__init__`, `determine_outcome` |
+| Player bust | That hand is LOSS; play moves on | `engine.py` `Round.hit` |
+| Dealer draws? | Only if some hand still depends on the dealer: not bust and not an unsplit natural. If every hand busts (or is a natural) the dealer doesn't draw | `engine.py` `Round._advance` |
 | Hitting to 21 | Automatically stands | `engine.py` `Round.hit` |
 | Dealer play | Hits on 16 or less, stands on every 17 **including soft 17** | `engine.py` `dealer_should_hit`, `play_dealer` |
 | Comparison | Dealer bust → WIN; higher total wins; equal → PUSH | `engine.py` `determine_outcome` |
 | Payouts | WIN +bet, LOSS −bet, PUSH 0, BLACKJACK +bet×3//2 (rounded down: bet 5 pays 7) | `engine.py` `score_delta` |
-| Bets | Whole numbers, 1–10,000; validated by Pydantic | `app/schemas.py` `StartGameRequest` |
-| Balance | Starts at `STARTING_BALANCE` (1000); each finished hand stores `balance = previous + score_delta`; not checked against the bet, can go negative | `app/services/game_service.py` |
+| Bets | Whole numbers, 1–10,000, per seat; validated by Pydantic | `app/schemas.py` `SeatRequest` |
+| Balance | Per player (by name). Starts at `STARTING_BALANCE` (1000); each finished hand stores `balance = that player's previous + score_delta`; not checked against the bet, can go negative | `app/services/game_service.py` |
 | Hole card | Hidden (`hidden_cards: 1`) until the round finishes, including after a split | `game_service.py` `_view` |
-| Split: when | First two cards of the **same value** (8-8, A-A, and mixed ten-values such as K-Q or 10-J), on the player's turn, once per round | `engine.py` `is_splittable_pair`, `Round.can_split` |
+| Split: when | First two cards of the **same value** (8-8, A-A, and mixed ten-values such as K-Q or 10-J), on that seat's turn, once per seat per round | `engine.py` `is_splittable_pair`, `Seat.can_split`, `Round.can_split` |
 | Split: how | Second card moves to a new hand with an equal bet (total stake doubles); each hand is dealt one card; hands are played in order | `engine.py` `Round.split`, `_advance` |
 | Split Aces | One card each, then both stand automatically | `engine.py` `Round.split` |
 | Split 21 | A two-card 21 on a split hand is a WIN (1:1), not BLACKJACK; a split hand dealt 21 stands automatically | `engine.py` `determine_outcome(split_hand=True)` |
-| Split settlement | Dealer plays once after both hands (not at all if both bust); each hand gets its own outcome and is stored as its own row | `engine.py` `_settle`, `game_service.py` `_after_action` |
+| Split settlement | Dealer plays once after every seat; each hand gets its own outcome and is stored as its own row | `engine.py` `_settle`, `game_service.py` `_after_action` |
 
-Not implemented: re-splitting, double down, insurance, surrender, multi-deck shoe, multiple players.
+Not implemented: re-splitting, double down, insurance, surrender, multi-deck shoe, more than two
+seats, separate devices.
 
 ## Checklist: changing or adding a rule
 

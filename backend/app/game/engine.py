@@ -1,7 +1,7 @@
 """One round of Blackjack: dealing, hit, stand, dealer play and settlement."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from app.game.cards import BLACKJACK, Card, Deck, hand_value, is_bust, is_natural_blackjack
@@ -95,63 +95,85 @@ class PlayerHand:
         return None if self.outcome is None else score_delta(self.outcome, self.bet)
 
 
-class Round:
-    """One deal. The player may split a starting pair once, giving two hands played in order."""
+@dataclass
+class Seat:
+    """One player's place at the table: a base bet and one hand, or two after a split."""
 
-    def __init__(self, deck: Deck, bet: int) -> None:
-        if bet <= 0:
-            raise ValueError("Bet must be positive")
-        self.deck = deck
-        self.bet = bet  # Per hand; a split places a second bet of the same size.
-        self.hands: list[PlayerHand] = [PlayerHand(cards=[], bet=bet)]
-        self.dealer: list[Card] = []
-        self.status = RoundStatus.PLAYER_TURN
-        self.active_index: int | None = 0
-
-        for _ in range(2):
-            self.hands[0].cards.append(deck.draw())
-            self.dealer.append(deck.draw())
-
-        # A natural on either side settles the round immediately; the dealer doesn't draw.
-        if is_natural_blackjack(self.hands[0].cards) or is_natural_blackjack(self.dealer):
-            self._settle(dealer_draws=False)
-
-    @property
-    def is_finished(self) -> bool:
-        return self.status is RoundStatus.FINISHED
+    bet: int
+    hands: list[PlayerHand] = field(default_factory=list)
 
     @property
     def is_split(self) -> bool:
         return len(self.hands) > 1
 
     @property
-    def player(self) -> list[Card]:
-        """The first (and, without a split, only) player hand."""
-        return self.hands[0].cards
-
-    @property
     def total_bet(self) -> int:
         return sum(hand.bet for hand in self.hands)
 
     @property
+    def is_settled(self) -> bool:
+        return all(hand.outcome is not None for hand in self.hands)
+
+    @property
     def outcome(self) -> Outcome | None:
-        """Outcome of an unsplit round; None while in play or when split (see each hand)."""
+        """Outcome when not split; None while in play or when split (see each hand)."""
         return None if self.is_split else self.hands[0].outcome
 
     @property
     def delta(self) -> int | None:
-        """Combined change to the balance across all hands, once finished."""
-        if not self.is_finished:
+        """Combined change to the balance across this seat's hands, once settled."""
+        if not self.is_settled:
             return None
         return sum(hand.delta or 0 for hand in self.hands)
 
     @property
     def can_split(self) -> bool:
-        return (
-            self.status is RoundStatus.PLAYER_TURN
-            and not self.is_split
-            and is_splittable_pair(self.hands[0].cards)
-        )
+        return not self.is_split and is_splittable_pair(self.hands[0].cards)
+
+
+class Round:
+    """One deal at a table of one or more seats.
+
+    Cards go one at a time to each seat in order, then the dealer, twice. Seats are played in
+    order; each may split a starting pair once. The dealer plays once, after every seat.
+    """
+
+    def __init__(self, deck: Deck, bets: Sequence[int]) -> None:
+        if not bets:
+            raise ValueError("A round needs at least one seat")
+        if any(bet <= 0 for bet in bets):
+            raise ValueError("Bets must be positive")
+        self.deck = deck
+        self.seats = [Seat(bet=bet, hands=[PlayerHand(cards=[], bet=bet)]) for bet in bets]
+        self.dealer: list[Card] = []
+        self.status = RoundStatus.PLAYER_TURN
+        self.active_seat: int | None = None
+        self.active_hand: int | None = None
+
+        for _ in range(2):
+            for seat in self.seats:
+                seat.hands[0].cards.append(deck.draw())
+            self.dealer.append(deck.draw())
+
+        if is_natural_blackjack(self.dealer):
+            # Dealer natural: every seat is settled at once (naturals push, the rest lose).
+            self._settle(dealer_draws=False)
+            return
+        for seat in self.seats:
+            if is_natural_blackjack(seat.hands[0].cards):
+                seat.hands[0].done = True  # A player natural needs no decisions.
+        self._advance()
+
+    @property
+    def is_finished(self) -> bool:
+        return self.status is RoundStatus.FINISHED
+
+    @property
+    def can_split(self) -> bool:
+        """Whether the seat whose turn it is may split its starting pair."""
+        if self.status is not RoundStatus.PLAYER_TURN or self.active_seat is None:
+            return False
+        return self.seats[self.active_seat].can_split
 
     def split(self) -> None:
         self._require_player_turn()
@@ -159,14 +181,15 @@ class Round:
             raise InvalidActionError(
                 "You can only split your first two cards, once, when they have the same value"
             )
-        first = self.hands[0]
+        assert self.active_seat is not None
+        seat = self.seats[self.active_seat]
+        first = seat.hands[0]
         second_card = first.cards.pop()
         first.from_split = True
-        second = PlayerHand(cards=[second_card], bet=first.bet, from_split=True)
-        self.hands.append(second)
+        seat.hands.append(PlayerHand(cards=[second_card], bet=first.bet, from_split=True))
 
         aces = second_card.rank == "A"
-        for hand in self.hands:
+        for hand in seat.hands:
             hand.cards.append(self.deck.draw())
             # Split Aces get one card each and stand; any hand dealt to 21 stands too.
             if aces or hand_value(hand.cards).total == BLACKJACK:
@@ -174,7 +197,7 @@ class Round:
         self._advance()
 
     def hit(self) -> None:
-        hand = self._active_hand()
+        hand = self._current_hand()
         hand.cards.append(self.deck.draw())
         # Bust ends the hand; so does 21, since there's nothing to gain by hitting on it.
         if hand_value(hand.cards).total >= BLACKJACK:
@@ -182,31 +205,41 @@ class Round:
             self._advance()
 
     def stand(self) -> None:
-        self._active_hand().done = True
+        self._current_hand().done = True
         self._advance()
 
-    def _active_hand(self) -> PlayerHand:
+    def _current_hand(self) -> PlayerHand:
         self._require_player_turn()
-        assert self.active_index is not None
-        return self.hands[self.active_index]
+        assert self.active_seat is not None and self.active_hand is not None
+        return self.seats[self.active_seat].hands[self.active_hand]
 
     def _advance(self) -> None:
-        """Move to the next unfinished hand, or let the dealer play when none are left."""
-        for index, hand in enumerate(self.hands):
-            if not hand.done:
-                self.active_index = index
-                return
-        # The dealer only draws if at least one hand is still alive.
-        self._settle(dealer_draws=any(not is_bust(hand.cards) for hand in self.hands))
+        """Move to the next unfinished hand (seat by seat), or settle when none are left."""
+        for seat_index, seat in enumerate(self.seats):
+            for hand_index, hand in enumerate(seat.hands):
+                if not hand.done:
+                    self.active_seat, self.active_hand = seat_index, hand_index
+                    return
+        # The dealer only draws if some hand still depends on the dealer's total: not bust,
+        # and not an unsplit natural (which is already decided).
+        live = any(
+            not is_bust(hand.cards) and (hand.from_split or not is_natural_blackjack(hand.cards))
+            for seat in self.seats
+            for hand in seat.hands
+        )
+        self._settle(dealer_draws=live)
 
     def _settle(self, *, dealer_draws: bool) -> None:
         if dealer_draws:
             play_dealer(self.dealer, self.deck)
-        for hand in self.hands:
-            hand.done = True
-            hand.outcome = determine_outcome(hand.cards, self.dealer, split_hand=hand.from_split)
+        for seat in self.seats:
+            for hand in seat.hands:
+                hand.done = True
+                hand.outcome = determine_outcome(
+                    hand.cards, self.dealer, split_hand=hand.from_split
+                )
         self.status = RoundStatus.FINISHED
-        self.active_index = None
+        self.active_seat = self.active_hand = None
 
     def _require_player_turn(self) -> None:
         if self.status is not RoundStatus.PLAYER_TURN:

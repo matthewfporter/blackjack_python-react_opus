@@ -15,12 +15,13 @@ piece of work. `CLAUDE.md` is the source of truth if it disagrees with this file
 
 | Endpoint | Request | Response | `gameApi` |
 |----------|---------|----------|-----------|
-| `POST /api/game/start` | `StartGameRequest {bet}` (optional body, default 10) | `GameStateOut` | `start(bet)` |
+| `POST /api/game/start` | `StartGameRequest {seats: [{name, bet}]}` (1–2 seats, names unique ignoring case) | `GameStateOut` | `start(seats)` |
 | `POST /api/game/hit` | none | `GameStateOut` | `hit()` |
 | `POST /api/game/stand` | none | `GameStateOut` | `stand()` |
 | `POST /api/game/split` | none | `GameStateOut` (409 if the hand can't be split) | `split()` |
 | `GET /api/game/state` | none | `TableStateOut` | `state()` |
-| `GET /api/game/history?limit=&offset=` | limit 1–200 (default 50), offset ≥ 0 | `list[GameRecordOut]` | `history(limit)` |
+| `GET /api/game/players/{name}` | name in the path | `PlayerOut` | `player(name)` |
+| `GET /api/game/history?player=&limit=&offset=` | player name (all players if omitted), limit 1–200 (default 50), offset ≥ 0 | `list[GameRecordOut]` | `history(player, limit)` |
 
 Errors: 409 `{detail: string}` for wrong-state actions (no round / round in progress),
 422 `{detail: [{msg}, ...]}` for validation. `client.ts` `describeError` handles both, and
@@ -33,9 +34,12 @@ Errors: 409 `{detail: string}` for wrong-state actions (no round / round in prog
 | `CardOut` | `Card` | `rank: str`, `suit: "C" \| "D" \| "H" \| "S"` |
 | `HandOut` | `Hand` | `cards`, `hidden_cards`, `score`, `soft` |
 | `PlayerHandOut` | `PlayerHand` | `Hand` fields + `bet`, `outcome \| null`, `score_delta \| null` |
-| `GameStateOut` | `GameState` | `status`, `bet` (total), `player_hands` (1 or 2), `active_hand \| null`, `can_split`, `dealer`, `outcome \| null` (null when split), `score_delta \| null` (total), `balance` |
-| `TableStateOut` | `TableState` | `balance`, `game: GameState \| null` |
-| `GameRecordOut` | `GameRecord` | `id`, `player_hand`, `dealer_hand` (card codes), `player_score`, `dealer_score`, `outcome`, `bet`, `score_delta`, `balance`, `round_id \| null` (UUID string, shared by split hands), `hand_number`, `created_at` (ISO string) |
+| `SeatRequest` | `SeatRequest` | `name` (1–30 chars after trimming), `bet` |
+| `SeatOut` | `Seat` | `name`, `bet` (total), `balance`, `hands` (1 or 2), `outcome \| null` (null when split), `score_delta \| null` (total) |
+| `GameStateOut` | `GameState` | `status`, `seats` (1 or 2), `active_seat \| null`, `active_hand \| null`, `can_split` (active seat), `dealer` |
+| `TableStateOut` | `TableState` | `game: GameState \| null` |
+| `PlayerOut` | `PlayerSummary` | `name`, `balance`, `exists` |
+| `GameRecordOut` | `GameRecord` | `id`, `player_name`, `player_hand`, `dealer_hand` (card codes), `player_score`, `dealer_score`, `outcome`, `bet`, `score_delta`, `balance`, `round_id \| null` (UUID string, shared by every hand in one round), `hand_number`, `created_at` (ISO string) |
 | `Outcome` (`engine.py`) | `Outcome` | `WIN`, `LOSS`, `PUSH`, `BLACKJACK` |
 | `RoundStatus` (`engine.py`) | `RoundStatus` | `PLAYER_TURN`, `FINISHED` |
 | `Suit` (`cards.py`) | `Suit` | `C`, `D`, `H`, `S` |
@@ -44,7 +48,9 @@ Errors: 409 `{detail: string}` for wrong-state actions (no round / round in prog
 
 | Value | Backend | Frontend |
 |-------|---------|----------|
-| Bet limits 1–10,000 | `StartGameRequest.bet` `gt=0, le=10_000` | `BetControls.tsx` `MIN_BET`, `MAX_BET` |
+| Bet limits 1–10,000 | `SeatRequest.bet` `gt=0, le=10_000` | `BetControls.tsx` `MIN_BET`, `MAX_BET` |
+| Name rules (trim, 1–30 chars, match ignoring case) | `app/players.py` | `src/players.ts` |
+| Seats per round (max 2) | `schemas.py` `MAX_SEATS` | `players.ts` `MAX_PLAYERS` |
 | Backend URL | uvicorn on port 8000 | `VITE_API_BASE_URL`, default `http://localhost:8000` |
 | Frontend origin | `CORS_ORIGINS` in `app/config.py` (`http://localhost:5173`) | Vite dev server port 5173 |
 | Outcome labels | `Outcome` values | `OutcomeBanner.tsx` `MESSAGES`, `HistoryPanel.tsx` `OUTCOME_LABEL`, `.tag--*` / `.outcome--*` CSS |

@@ -54,12 +54,13 @@ describe('HistoryPanel', () => {
   it('refreshes on demand', async () => {
     const onRefresh = vi.fn()
     render(<HistoryPanel {...baseProps} balance={1000} records={[]} onRefresh={onRefresh} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh Score History' }))
     expect(onRefresh).toHaveBeenCalledOnce()
   })
 
   it('groups the two hands of a split round into one entry', () => {
     const round = 'b3f1c2d4-0000-4000-8000-000000000001'
+    const other = 'b3f1c2d4-0000-4000-8000-000000000002'
     render(
       <HistoryPanel
         {...baseProps}
@@ -85,7 +86,7 @@ describe('HistoryPanel', () => {
             score_delta: 10,
             balance: 1010,
           }),
-          record({ id: 1, outcome: 'WIN', score_delta: 10, balance: 1000 }),
+          record({ id: 1, round_id: other, outcome: 'WIN', score_delta: 10, balance: 1000 }),
         ]}
       />,
     )
@@ -100,5 +101,10 @@ describe('HistoryPanel', () => {
     expect(split.getByText('Bet 20')).toBeInTheDocument()
     expect(split.getByText('Balance 1,000')).toBeInTheDocument()
     expect(within(items[1]).getByText('Win')).toBeInTheDocument()
+  })
+
+  it('uses the given title', () => {
+    render(<HistoryPanel {...baseProps} title="Alice's history" balance={1000} records={[]} />)
+    expect(screen.getByRole('region', { name: "Alice's history" })).toBeInTheDocument()
   })
 })

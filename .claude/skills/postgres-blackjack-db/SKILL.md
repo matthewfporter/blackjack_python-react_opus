@@ -27,20 +27,25 @@ Use `psql -c "..."` for one-off commands. Never send these credentials to an ext
 
 ## Schema (from `backend/app/models.py`; check the file for the current version)
 
-Table `game_records`, one row per finished hand. A split round writes two rows, in order,
-sharing a `round_id`. The hand in progress is never in the database; it lives in backend
-memory.
+Table `players`, one row per name: `id`, `name` (as first typed, cleaned), `name_key`
+(lower-cased, **unique**; names match regardless of case), `created_at`. The 57 hands from
+before two-player support belong to "Matt".
+
+Table `game_records`, one row per finished hand per player. Every hand dealt in one round
+shares a `round_id`; a player who split has two rows in that round (`hand_number` 1 and 2).
+The round in progress is never in the database; it lives in backend memory.
 
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | integer PK | insertion order |
+| `player_id` | integer, not null, FK `players(id)` | indexed with `id` (`ix_game_records_player_id_id`) |
 | `player_hand`, `dealer_hand` | json | arrays of card codes, e.g. `["AS","10H"]` |
 | `player_score`, `dealer_score` | integer | final totals |
 | `outcome` | enum `game_outcome` | `WIN`, `LOSS`, `PUSH`, `BLACKJACK` |
 | `bet` | integer | 1–10,000 |
 | `score_delta` | integer | change from this hand |
-| `balance` | integer | running balance after this hand |
-| `round_id` | uuid, nullable | set only for split rounds; both hands share it |
+| `balance` | integer | that player's running balance after this hand |
+| `round_id` | uuid, nullable | shared by every hand in one round; null on older rows (only split rounds had one then) |
 | `hand_number` | smallint, not null, default 1 | 1, or 2 for the second hand of a split |
 | `created_at` | timestamptz, default `now()` | indexed |
 
@@ -53,19 +58,25 @@ existing ones.
 ```sql
 \d game_records
 \dT+ game_outcome
-SELECT balance FROM game_records ORDER BY id DESC LIMIT 1;           -- current balance
-SELECT id, outcome, bet, score_delta, balance, created_at
-  FROM game_records ORDER BY id DESC LIMIT 20;                         -- recent hands
+\d players
+SELECT p.name, count(r.id) AS hands,
+       (SELECT balance FROM game_records g WHERE g.player_id = p.id
+        ORDER BY g.id DESC LIMIT 1) AS balance
+  FROM players p LEFT JOIN game_records r ON r.player_id = p.id
+  GROUP BY p.id, p.name ORDER BY p.name;                               -- balance per player
+SELECT r.id, p.name, r.outcome, r.bet, r.score_delta, r.balance, r.created_at
+  FROM game_records r JOIN players p ON p.id = r.player_id
+  ORDER BY r.id DESC LIMIT 20;                                         -- recent hands
 SELECT outcome, count(*), sum(score_delta) FROM game_records GROUP BY outcome;
 ```
 
-Balance integrity (should return no rows; the first row should equal
+Balance integrity, per player (should return no rows; each player's first row should equal
 `STARTING_BALANCE` (1000) + its `score_delta`):
 
 ```sql
 SELECT id, balance, score_delta, prev_balance
 FROM (SELECT id, balance, score_delta,
-             lag(balance) OVER (ORDER BY id) AS prev_balance
+             lag(balance) OVER (PARTITION BY player_id ORDER BY id) AS prev_balance
       FROM game_records) t
 WHERE prev_balance IS NOT NULL AND balance <> prev_balance + score_delta;
 ```
@@ -121,8 +132,9 @@ the checklist below.
 1. [ ] Explicit request from the user; pre-change checklist done (including backup).
 2. [ ] The user runs `TRUNCATE game_records RESTART IDENTITY;` themselves (the hook blocks it
        for Claude); give them the full `! psql ... -c "..."` line.
-3. [ ] Balance returns to `STARTING_BALANCE` on the next `GET /api/game/state`. An unfinished
-       hand in backend memory is unaffected; restart the backend to clear it too.
+3. [ ] Every player's balance returns to `STARTING_BALANCE` (check `GET /api/game/players/{name}`).
+       Rows in `players` are kept, so names still exist. An unfinished round in backend memory
+       is unaffected; restart the backend to clear it too.
 
 ## Troubleshooting
 

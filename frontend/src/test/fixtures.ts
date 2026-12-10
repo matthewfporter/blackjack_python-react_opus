@@ -1,4 +1,4 @@
-import type { Card, GameRecord, GameState, Hand, PlayerHand } from '../api/types'
+import type { Card, GameRecord, GameState, Hand, PlayerHand, Seat } from '../api/types'
 
 /** "10H" -> {rank: "10", suit: "H"} */
 export const card = (code: string): Card => ({
@@ -26,34 +26,48 @@ export const playerHand = (
   ...extra,
 })
 
-export const inPlayState = (overrides: Partial<GameState> = {}): GameState => ({
-  status: 'PLAYER_TURN',
+export const seat = (name: string, overrides: Partial<Seat> = {}): Seat => ({
+  name,
   bet: 10,
-  player_hands: [playerHand(['10S', '6D'], 16)],
-  active_hand: 0,
-  can_split: false,
-  dealer: hand(['9H'], 9, { hidden_cards: 1 }),
+  balance: 1000,
+  hands: [playerHand(['10S', '6D'], 16)],
   outcome: null,
   score_delta: null,
-  balance: 1000,
   ...overrides,
 })
 
+/** One player ('Matt') with 16, dealer showing 9. */
+export const inPlayState = (overrides: Partial<GameState> = {}): GameState => ({
+  status: 'PLAYER_TURN',
+  seats: [seat('Matt')],
+  active_seat: 0,
+  active_hand: 0,
+  can_split: false,
+  dealer: hand(['9H'], 9, { hidden_cards: 1 }),
+  ...overrides,
+})
+
+/** One player ('Matt') won with 18 against a dealer bust. */
 export const finishedState = (overrides: Partial<GameState> = {}): GameState => ({
   status: 'FINISHED',
-  bet: 10,
-  player_hands: [playerHand(['10S', '8D'], 18, { outcome: 'WIN', score_delta: 10 })],
+  seats: [
+    seat('Matt', {
+      hands: [playerHand(['10S', '8D'], 18, { outcome: 'WIN', score_delta: 10 })],
+      outcome: 'WIN',
+      score_delta: 10,
+      balance: 1010,
+    }),
+  ],
+  active_seat: null,
   active_hand: null,
   can_split: false,
   dealer: hand(['10H', '6C', 'KS'], 26),
-  outcome: 'WIN',
-  score_delta: 10,
-  balance: 1010,
   ...overrides,
 })
 
 export const record = (overrides: Partial<GameRecord> = {}): GameRecord => ({
   id: 1,
+  player_name: 'Matt',
   player_hand: ['10S', '8D'],
   dealer_hand: ['10H', '6C', 'KS'],
   player_score: 18,

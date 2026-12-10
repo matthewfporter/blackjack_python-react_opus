@@ -1,90 +1,82 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import './App.css'
-import { BetControls } from './components/BetControls'
 import { HandView } from './components/HandView'
-import { HistoryPanel } from './components/HistoryPanel'
-import { OutcomeBanner, SplitOutcomeBanner } from './components/OutcomeBanner'
-import { formatAmount } from './format'
+import { HistoryColumn } from './components/HistoryColumn'
+import { NameForm } from './components/NameForm'
+import { SetupScreen } from './components/SetupScreen'
+import { TableSeat } from './components/TableSeat'
 import { useBlackjack } from './hooks/useBlackjack'
-import { useHistory } from './hooks/useHistory'
+import { MAX_PLAYERS, loadSavedNames, sameName, saveNames } from './players'
+
+const DEFAULT_BET = 10
 
 export default function App() {
-  const history = useHistory()
-  const { game, balance, pending, error, inPlay, canSplit, start, hit, stand, split } =
-    useBlackjack(history.refresh)
-  const [bet, setBet] = useState(10)
+  const [names, setNamesState] = useState<string[]>(loadSavedNames)
+  const [bets, setBets] = useState<number[]>(() => Array(MAX_PLAYERS).fill(DEFAULT_BET))
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [addingPlayer, setAddingPlayer] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+
+  const setNames = useCallback((next: string[]) => {
+    setNamesState(next)
+    saveNames(next)
+  }, [])
+
+  const { game, pending, error, inPlay, canSplit, start, hit, stand, split } = useBlackjack({
+    onRoundFinished: useCallback(() => setRefreshKey((k) => k + 1), []),
+    onRoundInProgress: setNames,
+  })
+
+  if (names.length === 0 && !inPlay) {
+    return (
+      <div className="app">
+        <header className="topbar">
+          <Title />
+        </header>
+        <SetupScreen onStart={setNames} />
+      </div>
+    )
+  }
 
   const busy = pending !== null
-  const hands = game?.player_hands ?? []
-  const isSplit = hands.length > 1
-  const finished = game?.status === 'FINISHED'
+  const activeSeat = inPlay && game?.active_seat != null ? game.seats[game.active_seat] : null
+  const activeHand = game?.active_hand ?? 0
+  const seatCount = names.length + (names.length < MAX_PLAYERS && !inPlay ? 1 : 0)
 
   return (
-    <div className="app">
+    <div className="app app--table">
       <header className="topbar">
-        <h1>
-          <span aria-hidden="true">♠</span> Blackjack
-        </h1>
-        <div className="topbar__balance" aria-live="polite">
-          <span>Balance</span>
-          <strong>{balance === null ? '—' : formatAmount(balance)}</strong>
-        </div>
+        <Title />
+        <button
+          type="button"
+          className="btn btn--small btn--ghost history-toggle"
+          aria-expanded={historyOpen}
+          aria-controls="history-column"
+          onClick={() => setHistoryOpen((open) => !open)}
+        >
+          History
+        </button>
       </header>
 
       <main className="layout">
         <section className="table" aria-label="Blackjack table">
           <HandView title="Dealer" hand={game?.dealer ?? null} />
 
-          <div className="table__center">
-            {finished && game.score_delta !== null && game.outcome ? (
-              <OutcomeBanner outcome={game.outcome} delta={game.score_delta} />
-            ) : finished && game.score_delta !== null ? (
-              <SplitOutcomeBanner delta={game.score_delta} />
-            ) : inPlay && game ? (
-              <p className="table__hint">
-                Bet {formatAmount(game.bet)}.{' '}
-                {isSplit && game.active_hand !== null
-                  ? `Playing hand ${game.active_hand + 1} of ${hands.length}. Hit or stand?`
-                  : canSplit
-                    ? 'Hit, stand or split?'
-                    : 'Hit or stand?'}
-              </p>
-            ) : (
-              <p className="table__hint">
-                Dealer stands on 17 · Blackjack pays 3:2 · Split any pair of equal value
-              </p>
-            )}
-          </div>
-
-          {isSplit ? (
-            <div className="player-hands">
-              {hands.map((hand, i) => (
-                <HandView
-                  key={i}
-                  title={`Hand ${i + 1}`}
-                  hand={hand}
-                  active={inPlay && game?.active_hand === i}
-                  inactive={inPlay && game?.active_hand !== i}
-                  result={
-                    hand.outcome && hand.score_delta !== null
-                      ? { outcome: hand.outcome, delta: hand.score_delta }
-                      : undefined
-                  }
-                />
-              ))}
-            </div>
-          ) : (
-            <HandView title="You" hand={hands[0] ?? null} />
-          )}
-
-          {error && (
-            <p className="table__error" role="alert">
-              {error}
+          <div className="table__bar">
+            <p className="table__hint" aria-live="polite">
+              {activeSeat ? (
+                <>
+                  <strong>{activeSeat.name}'s turn</strong>
+                  {activeSeat.hands.length > 1 &&
+                    ` · hand ${activeHand + 1} of ${activeSeat.hands.length}`}
+                  . {canSplit ? 'Hit, stand or split?' : 'Hit or stand?'}
+                </>
+              ) : game?.status === 'FINISHED' ? (
+                'Round over. Set your bets and deal again.'
+              ) : (
+                'Dealer stands on 17 · Blackjack pays 3:2 · Split any pair of equal value'
+              )}
             </p>
-          )}
-
-          <div className="controls">
-            <BetControls bet={bet} onChange={setBet} disabled={inPlay || busy} />
             <div className="actions">
               <button
                 type="button"
@@ -114,23 +106,88 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn--deal"
-                onClick={() => void start(bet)}
-                disabled={inPlay || busy}
+                onClick={() => void start(names.map((name, i) => ({ name, bet: bets[i] })))}
+                disabled={inPlay || busy || addingPlayer}
               >
                 {pending === 'start' ? 'Dealing…' : 'New Hand'}
               </button>
             </div>
+            {error && (
+              <p className="table__error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+
+          <div className={`seats seats--${seatCount}`}>
+            {names.map((name, i) => (
+              <TableSeat
+                key={i}
+                index={i}
+                name={name}
+                otherNames={names.filter((_, j) => j !== i)}
+                roundSeat={game?.seats.find((s) => sameName(s.name, name)) ?? null}
+                inPlay={inPlay}
+                activeHand={inPlay && game?.active_seat === i ? game.active_hand : null}
+                bet={bets[i]}
+                onBetChange={(bet) => setBets((prev) => prev.map((b, j) => (j === i ? bet : b)))}
+                locked={inPlay || busy}
+                refreshKey={refreshKey}
+                onRename={(next) => setNames(names.map((n, j) => (j === i ? next : n)))}
+                onLeave={
+                  names.length > 1
+                    ? () => {
+                        setNames(names.filter((_, j) => j !== i))
+                        setBets((prev) => [...prev.filter((_, j) => j !== i), DEFAULT_BET])
+                      }
+                    : undefined
+                }
+              />
+            ))}
+
+            {names.length < MAX_PLAYERS && !inPlay && (
+              <div className="seat seat--empty">
+                {addingPlayer ? (
+                  <NameForm
+                    label={`Player ${names.length + 1} name`}
+                    taken={names}
+                    submitLabel="Join"
+                    onSubmit={(name) => {
+                      setNames([...names, name])
+                      setAddingPlayer(false)
+                    }}
+                    onCancel={() => setAddingPlayer(false)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() => setAddingPlayer(true)}
+                    disabled={busy}
+                  >
+                    Add player {names.length + 1}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </section>
 
-        <HistoryPanel
-          records={history.records}
-          balance={balance}
-          loading={history.loading}
-          error={history.error}
-          onRefresh={history.refresh}
+        <HistoryColumn
+          names={names}
+          refreshKey={refreshKey}
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
         />
       </main>
     </div>
+  )
+}
+
+function Title() {
+  return (
+    <h1>
+      <span aria-hidden="true">♠</span> Blackjack
+    </h1>
   )
 }

@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { GameRecord, Outcome } from '../api/types'
 import { formatAmount, formatDelta, formatTime } from '../format'
 
@@ -16,8 +17,9 @@ const deltaClass = (delta: number) =>
   `delta ${delta > 0 ? 'delta--up' : delta < 0 ? 'delta--down' : ''}`
 
 /**
- * Records arrive newest first. The two hands of a split round are adjacent and share a
- * round_id, so gather them into one entry, ordered hand 1 then hand 2.
+ * Records arrive newest first, for one player. Hands from the same deal share a round_id, so
+ * a split shows up as two adjacent rows with the same round_id: gather them into one entry,
+ * ordered hand 1 then hand 2.
  */
 function groupRounds(records: GameRecord[]): GameRecord[][] {
   const rounds: GameRecord[][] = []
@@ -33,6 +35,7 @@ function groupRounds(records: GameRecord[]): GameRecord[][] {
 }
 
 interface HistoryPanelProps {
+  title?: string
   records: GameRecord[]
   balance: number | null
   loading: boolean
@@ -40,14 +43,28 @@ interface HistoryPanelProps {
   onRefresh: () => void
 }
 
-export function HistoryPanel({ records, balance, loading, error, onRefresh }: HistoryPanelProps) {
+export function HistoryPanel({
+  title = 'Score History',
+  records,
+  balance,
+  loading,
+  error,
+  onRefresh,
+}: HistoryPanelProps) {
+  const titleId = useId()
   const wins = records.filter((r) => r.outcome === 'WIN' || r.outcome === 'BLACKJACK').length
 
   return (
-    <aside className="history" aria-labelledby="history-title">
+    <section className="history" aria-labelledby={titleId}>
       <header className="history__header">
-        <h2 id="history-title">Score History</h2>
-        <button type="button" className="link-button" onClick={onRefresh} disabled={loading}>
+        <h3 id={titleId}>{title}</h3>
+        <button
+          type="button"
+          className="link-button"
+          onClick={onRefresh}
+          disabled={loading}
+          aria-label={`Refresh ${title}`}
+        >
           {loading ? 'Loading…' : 'Refresh'}
         </button>
       </header>
@@ -81,7 +98,7 @@ export function HistoryPanel({ records, balance, loading, error, onRefresh }: Hi
         <ol className="history__list">
           {groupRounds(records).map((round) => {
             const latest = round[round.length - 1]
-            const split = round[0].round_id !== null
+            const split = round.length > 1
             const total = round.reduce((sum, r) => sum + r.score_delta, 0)
             return (
               <li key={round[0].id} className="history__item">
@@ -127,6 +144,6 @@ export function HistoryPanel({ records, balance, loading, error, onRefresh }: Hi
           })}
         </ol>
       )}
-    </aside>
+    </section>
   )
 }
